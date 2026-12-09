@@ -6,9 +6,10 @@
 -- two HealthInterface slots, one item would sit in both. This Before patch puts the item in the slot it was
 -- dropped on and nowhere else. Every other case keeps the game's own path.
 --
--- Runs on clients and the server alike: drag and drop, save loading and network reads all reach the index
--- overload (Inventory.cs:1515, 2335, 3080). Re-running this file (cl_reloadlua, reloadlua) replaces the patch by
--- its identifier.
+-- Runs on clients and the server alike: drag and drop (Inventory.cs:1515), received network state
+-- (Inventory.ApplyReceivedState, Inventory.cs:2335), the swap fallback (Inventory.cs:3080) and save loading
+-- (Character.cs:9111) all reach the index overload. Re-running this file (cl_reloadlua, reloadlua) replaces the
+-- patch by its identifier.
 
 local PATCH_ID = "HISS.putInOneHealthSlot"
 local CLASS = "Barotrauma.CharacterInventory"
@@ -19,8 +20,8 @@ local TRY_PUT_ITEM_TYPES = {
     "Barotrauma.Item", "System.Int32", "System.Boolean", "System.Boolean", "Barotrauma.Character",
     "System.Boolean", "System.Boolean", "System.Boolean", "System.Boolean", "System.Boolean",
 }
--- InvSlotType.HealthInterface (InvSlotType.cs:18). Enum values can reach Lua as numbers or as userdata whose text
--- is the flag name, so both forms are checked, and only the exact value counts (not a mask that contains it).
+-- InvSlotType.HealthInterface (InvSlotType.cs:18). Enum values can reach Lua as numbers or as userdata (whose text
+-- is usually the flag name), so each form is checked, and only the exact value counts (not a mask that contains it).
 local HEALTH_INTERFACE_VALUE = 512
 local HEALTH_INTERFACE_NAME = "HealthInterface"
 
@@ -42,7 +43,14 @@ local function is_health_interface(slot_type)
     if type(slot_type) == "number" then
         return slot_type == HEALTH_INTERFACE_VALUE
     end
-    return tostring(slot_type) == HEALTH_INTERFACE_NAME
+    if tostring(slot_type) == HEALTH_INTERFACE_NAME then
+        return true
+    end
+    -- Userdata whose text is not the bare name: compare with the game's own value, when LuaCs provides it.
+    local ok, health_interface = pcall(function()
+        return InvSlotType.HealthInterface
+    end)
+    return ok and health_interface ~= nil and slot_type == health_interface
 end
 
 -- SlotTypes is an InvSlotType[]: as a registered array it is userdata indexed from 0; copied to a Lua table it is

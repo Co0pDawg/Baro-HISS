@@ -8,7 +8,7 @@
 local script_dir = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local HISS_FILE = script_dir .. "/../HealthInterfaceSecondSlot/Lua/Autorun/hiss.lua"
 
--- The tests swap print to capture the mod's log lines, so results go through the real one.
+-- The tests swap print to capture the mod's log lines (and wrap type, below), so results go through the real print.
 local real_print = print
 local passed, failed = 0, 0
 
@@ -42,26 +42,61 @@ local SLOT_VALUES = {
     RightLegProsthetic = 4096, LeftLegProsthetic = 8192,
 }
 
--- How enum values reach Lua in this run: "number" (the flag value) or "named" (an object whose text is the flag
--- name, a new object on every read, so identity never matches).
+-- Stand-ins for C# userdata: tables that the wrapped global `type` reports as "userdata". hiss.lua calls the
+-- global `type` when it runs, so it sees them as userdata too.
+local fake_userdata = {}
+local real_type = type
+type = function(value)
+    if fake_userdata[value] then
+        return "userdata"
+    end
+    return real_type(value)
+end
+
+local function as_userdata(value)
+    fake_userdata[value] = true
+    return value
+end
+
+-- How enum values reach Lua in this run:
+--   "number": the flag value.
+--   "named":  userdata whose text is the flag name, a new object on every read, so identity never matches.
+--   "opaque": userdata whose text is not the name; equal (__eq) to another of the same value.
 local enum_mode = "number"
+
+local function slot_value(name)
+    local value = 0
+    for part in string.gmatch(name, "%a+") do
+        value = value + SLOT_VALUES[part]
+    end
+    return value
+end
+
+local OPAQUE_ENUM = {
+    __tostring = function()
+        return "Barotrauma.InvSlotType"
+    end,
+    __eq = function(a, b)
+        return rawget(a, "value") == rawget(b, "value")
+    end,
+}
 
 local function slot(name)
     if enum_mode == "number" then
-        local value = 0
-        for part in string.gmatch(name, "%a+") do
-            value = value + SLOT_VALUES[part]
-        end
-        return value
+        return slot_value(name)
     end
-    return setmetatable({}, { __tostring = function() return name end })
+    if enum_mode == "opaque" then
+        return as_userdata(setmetatable({ value = slot_value(name) }, OPAQUE_ENUM))
+    end
+    return as_userdata(setmetatable({}, { __tostring = function() return name end }))
 end
 
-InvSlotType = setmetatable({}, {
+local INV_SLOT_TYPE = setmetatable({}, {
     __index = function(_, name)
         return slot(name)
     end,
 })
+InvSlotType = INV_SLOT_TYPE
 
 Hook = {
     HookMethodType = { Before = BEFORE, After = AFTER },
@@ -152,13 +187,23 @@ local function new_character(name)
     return { Name = name }
 end
 
--- A CharacterInventory with HUMAN_SLOTS. SlotTypes reaches Lua as a table copy (indexed from 1); every other
--- index is the C# one (from 0). Items are put by index: slots[i] holds at most one item.
+-- A CharacterInventory with HUMAN_SLOTS. Every index is the C# one (from 0), except in a SlotTypes table copy.
+-- Items are put by index: slots[i] holds at most one item.
+-- How SlotTypes reaches Lua in this run: "table" (a copy indexed from 1) or "userdata" (the array, from 0).
+local slot_types_mode = "table"
+
 local function new_inventory(owner)
     local inventory = { slots = {}, puts = {}, can_put_calls = {}, can_put = true }
     local slot_types = {}
     for i, name in ipairs(HUMAN_SLOTS) do
-        slot_types[i] = slot(name)
+        if slot_types_mode == "table" then
+            slot_types[i] = slot(name)
+        else
+            slot_types[i - 1] = slot(name)
+        end
+    end
+    if slot_types_mode == "userdata" then
+        as_userdata(slot_types)
     end
     inventory.SlotTypes = slot_types
     inventory.Capacity = #HUMAN_SLOTS
@@ -505,12 +550,35 @@ local function run_patch_cases(label)
     end
 end
 
-enum_mode, allowed_mode = "number", "table"
-run_patch_cases("numbers, table")
-enum_mode, allowed_mode = "named", "iterator"
-run_patch_cases("named, iterator")
-enum_mode, allowed_mode = "named", "table"
-run_patch_cases("named, table")
+local RUNS = {
+    { enum = "number", allowed = "table", slot_types = "table" },
+    { enum = "named", allowed = "iterator", slot_types = "table" },
+    { enum = "named", allowed = "table", slot_types = "table" },
+    { enum = "number", allowed = "iterator", slot_types = "userdata" },
+    { enum = "named", allowed = "iterator", slot_types = "userdata" },
+    { enum = "opaque", allowed = "table", slot_types = "userdata" },
+    { enum = "opaque", allowed = "iterator", slot_types = "table" },
+}
+for _, run in ipairs(RUNS) do
+    enum_mode, allowed_mode, slot_types_mode = run.enum, run.allowed, run.slot_types
+    run_patch_cases(run.enum .. " enums, " .. run.allowed .. " AllowedSlots, " .. run.slot_types .. " SlotTypes")
+end
+
+-- Opaque enum values without the InvSlotType global: nothing matches, the game's path runs, nothing is logged.
+do
+    enum_mode, allowed_mode, slot_types_mode = "opaque", "table", "userdata"
+    reset_stubs()
+    load_hiss()
+    local callback = patches["HISS.putInOneHealthSlot"].callback
+    InvSlotType = nil
+    local inventory = new_inventory(new_character("owner"))
+    local ptable = new_ptable(eyes(), SECOND_HI, new_character("u"))
+    callback(inventory, ptable)
+    InvSlotType = INV_SLOT_TYPE
+    eq("opaque enums without InvSlotType: no PreventExecution", ptable.PreventExecution, nil)
+    eq("opaque enums without InvSlotType: no PutItem", #inventory.puts, 0)
+    eq("opaque enums without InvSlotType: nothing logged", #log_lines, 0)
+end
 
 print = real_print
 print(string.format("%d passed, %d failed", passed, failed))

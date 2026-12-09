@@ -29,6 +29,16 @@ original. Everything else, including dropping onto an occupied slot, keeps the g
 logged once (`[HISS]` in the console) and the game's method runs. LuaCs loads the script from `Lua/Autorun`, so
 `filelist.xml` does not list it. It runs on clients and the server alike.
 
+Known gaps:
+
+- The game's other `TryPutItem` overload (by slot type, `CharacterInventory.cs:1716`) still fills both empty
+  HealthInterface slots. It is reached only when an implant goes to a character with no free `Any` slot through
+  quick-transfer (`CharacterInventory.cs:956`) or an item spawn whose slot index fails (`Item.cs:4066`). LuaCs
+  1.0.67 cannot patch it: `Hook.Patch` resolves parameter types without interfaces, and its `allowedSlots`
+  parameter is an `IEnumerable<InvSlotType>`.
+- A save made without the script, with one item in both slots, reloads that way: loading puts the item at every
+  saved index (`Character.cs:9111-9121`). Drag the item out and back in once.
+
 ## Install for development
 
 Copy `HealthInterfaceSecondSlot/` to `<Barotrauma>/LocalMods/HealthInterfaceSecondSlot` and enable it.
