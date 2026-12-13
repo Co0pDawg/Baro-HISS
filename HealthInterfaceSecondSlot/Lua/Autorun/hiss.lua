@@ -3,8 +3,9 @@
 --
 -- The slot: CharacterInventory's constructor sizes itself from the inventory element's Slots list (ParseSlotTypes,
 -- called for base(...) and again for the slot types), so a Before patch on the constructor adds a HealthInterface
--- entry to a human's list in memory, whatever Human.xml is active. It is added at the end, so the other slots keep
--- their indexes. Clients and the server must all run this: their inventories have to be the same size.
+-- entry to a human's list in memory, whatever Human.xml is active, and an After patch puts the list back. It is added
+-- at the end, so the other slots keep their indexes. Clients and the server must all run this: their inventories have
+-- to be the same size.
 --
 -- The item: the game groups inventory slots by type. CharacterInventory.TryPutItem(item, index, ...) refuses an empty
 -- HealthInterface slot while the other one holds a different item (CharacterInventory.cs:1925-1940), then hands
@@ -150,6 +151,7 @@ end
 -- The second slot ----------------------------------------------------------------------------------
 
 local SLOT_PATCH_ID = "HISS.addSecondHealthSlot"
+local RESTORE_PATCH_ID = "HISS.restoreSlotList"
 local CONSTRUCTOR_TYPES = { "Barotrauma.ContentXElement", "Barotrauma.Character", "System.Boolean" }
 
 local function count_health_slots(slots)
@@ -160,6 +162,19 @@ local function count_health_slots(slots)
         end
     end
     return count
+end
+
+-- The list to put back once the constructor has read it. The element belongs to the character prefab, shared by every
+-- human until the game reloads content, so the edit must not outlast the constructor (a game with the mod off, or on a
+-- server without it, would otherwise still build two slots).
+local edited = nil
+
+local function restore_slot_list()
+    if edited then
+        local last = edited
+        edited = nil
+        last.element.SetAttributeValue(last.name, last.slots)
+    end
 end
 
 local function add_second_slot(ptable)
@@ -175,7 +190,6 @@ local function add_second_slot(ptable)
     slots = tostring(slots)
     local count = count_health_slots(slots)
     -- Exactly one gets a second. None is left alone, and so is two or more (an active Human.xml with its own).
-    -- The game loads the character XML afresh for each character, so the edit lasts only as long as this one.
     if count ~= 1 then
         log_once("a human inventory lists " .. count .. " health interface slots, left as is")
         return
@@ -185,9 +199,12 @@ local function add_second_slot(ptable)
     for _, name in ipairs({ "Slots", "slots" }) do
         element.SetAttributeValue(name, wanted)
         if element.GetAttributeString("slots", nil) == wanted then
+            edited = { element = element, name = name, slots = slots }
             log_once("added a second health interface slot to the human inventory")
             return
         end
+        -- Another spelling is the one in use: remove the attribute just added.
+        element.SetAttributeValue(name, nil)
     end
     log_once("could not edit the human's Slots list, no second slot")
 end
@@ -199,6 +216,12 @@ local ok_slot, slot_err = pcall(function()
             log_once("error, no second slot: " .. tostring(err))
         end
     end, Hook.HookMethodType.Before)
+    Hook.Patch(RESTORE_PATCH_ID, CLASS, ".ctor", CONSTRUCTOR_TYPES, function()
+        local ok, err = pcall(restore_slot_list)
+        if not ok then
+            log_once("could not put the Slots list back: " .. tostring(err))
+        end
+    end, Hook.HookMethodType.After)
 end)
 if not ok_slot then
     log_once("the inventory could not be patched, no second slot: " .. tostring(slot_err))

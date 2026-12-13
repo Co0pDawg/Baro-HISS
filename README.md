@@ -13,12 +13,13 @@ implants share that slot.
 
 Nothing in the game's files or XML. `hiss.lua` adds the slot in memory: a `Before` patch on the
 `CharacterInventory` constructor (identifier `HISS.addSecondHealthSlot`) appends `HealthInterface` to a human's
-`Slots` list when it has exactly one. It works with whatever `Human.xml` is active, so mods that override the human
+`Slots` list when it has exactly one, and an `After` patch (`HISS.restoreSlotList`) puts the list back. It works with whatever `Human.xml` is active, so mods that override the human
 need no compatibility patch. A human that already has two or none is left alone, and the console says so.
 
 In multiplayer the server and every client must run it, or their inventories differ in size. `Items/none.xml` holds
 no items; it is there so the server makes clients enable the mod. The server cannot make them enable client-side
-Lua: a player without Lua For Barotrauma on their own game gets inventory errors.
+Lua: a player without Lua For Barotrauma on their own game reads more inventory slots than they have, which is likely
+to break their inventories or disconnect them.
 
 `HealthInterfaceSecondSlot/Lua/Autorun/hiss.lua` makes the second slot take items on its own. The game groups slots
 by type: `CharacterInventory.TryPutItem(item, index, ...)` refuses an empty HealthInterface slot while the other one

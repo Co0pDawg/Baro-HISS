@@ -318,7 +318,7 @@ reset_stubs()
 local globals_before = global_names()
 load_hiss()
 eq("loading leaks no globals", new_globals(globals_before), "")
-eq("two Hook.Patch calls on load", #patch_calls, 2)
+eq("three Hook.Patch calls on load", #patch_calls, 3)
 local patch = patches["HISS.putInOneHealthSlot"] or {}
 eq("patch identifier", patch.identifier, "HISS.putInOneHealthSlot")
 eq("patch class", patch.class_name, "Barotrauma.CharacterInventory")
@@ -341,18 +341,18 @@ eq("the accessible method is PutItem", accessible[1] and accessible[1].method_na
 eq("loading prints nothing", #log_lines, 0)
 
 load_hiss()
-eq("reloading calls Hook.Patch again", #patch_calls, 4)
-eq("reloading reuses the identifier", patch_calls[4] and patch_calls[4].identifier, "HISS.putInOneHealthSlot")
+eq("reloading calls Hook.Patch again", #patch_calls, 6)
+eq("reloading reuses the identifier", patch_calls[6] and patch_calls[6].identifier, "HISS.putInOneHealthSlot")
 local patch_count = 0
 for _ in pairs(patches) do
     patch_count = patch_count + 1
 end
-eq("reloading leaves one patch per identifier", patch_count, 2)
+eq("reloading leaves one patch per identifier", patch_count, 3)
 
 reset_stubs()
 access_fails = true
 load_hiss()
-eq("only the slot patch when PutItem cannot be made accessible", #patch_calls, 1)
+eq("only the slot patches when PutItem cannot be made accessible", #patch_calls, 2)
 eq("that patch adds the slot", patch_calls[1] and patch_calls[1].identifier, "HISS.addSecondHealthSlot")
 eq("one line logged when PutItem cannot be made accessible", #log_lines, 1)
 check("the line names the mod", (log_lines[1] or ""):find("[HISS]", 1, true) ~= nil, log_lines[1])
@@ -607,9 +607,13 @@ do
             return default
         end
         element.SetAttributeValue = function(name, v)
-            for _, a in ipairs(element.attributes) do
+            for i, a in ipairs(element.attributes) do
                 if a.name == name then
-                    a.value = v
+                    if v == nil then
+                        table.remove(element.attributes, i)
+                    else
+                        a.value = v
+                    end
                     return
                 end
             end
@@ -617,21 +621,34 @@ do
         end
         return element
     end
+    local restore = patches["HISS.restoreSlotList"] or {}
+    eq("restore patch: constructor", restore.method_name, ".ctor")
+    eq("restore patch: runs after", restore.hook_type, AFTER)
+    -- What the constructor reads between the two patches; `left` is what the element holds afterwards.
+    local left
     local function build(element, is_human)
         slot_patch.callback(nil, { element = element, character = { IsHuman = is_human }, spawnInitialItems = true })
-        return element.GetAttributeString("slots", nil)
+        local seen = element.GetAttributeString("slots", nil)
+        restore.callback(nil, { element = element })
+        left = element.GetAttributeString("slots", nil)
+        return seen
     end
 
     eq("slot: human with one gets a second, at the end", build(new_element("Slots", ONE), true),
         ONE .. ", HealthInterface")
-    eq("slot: lower-case attribute name", build(new_element("slots", ONE), true), ONE .. ", HealthInterface")
+    eq("slot: the list is put back", left, ONE)
+    local lower = new_element("slots", ONE)
+    eq("slot: lower-case attribute name", build(lower, true), ONE .. ", HealthInterface")
+    eq("slot: lower-case list is put back", left, ONE)
+    eq("slot: no extra attribute left behind", #lower.attributes, 1)
     eq("slot: not a human", build(new_element("Slots", ONE), false), ONE)
     eq("slot: two already", build(new_element("Slots", ONE .. ",HealthInterface"), true), ONE .. ",HealthInterface")
     eq("slot: none", build(new_element("Slots", "Card, Any"), true), "Card, Any")
     eq("slot: no list", build(new_element(), true), nil)
     local shared = new_element("Slots", ONE)
     build(shared, true)
-    eq("slot: the same element twice gets only one more", build(shared, true), ONE .. ", HealthInterface")
+    eq("slot: the next human on the same element gets it too", build(shared, true), ONE .. ", HealthInterface")
+    eq("slot: and the element is still put back", left, ONE)
     local broken = { GetAttributeString = function() error("boom") end }
     local ok = pcall(slot_patch.callback, nil, { element = broken, character = { IsHuman = true } })
     check("slot: a Lua error stays inside the patch", ok)
