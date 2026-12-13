@@ -1,6 +1,12 @@
--- Health Interface Second Slot: lets each health interface slot hold its own item.
+-- Health Interface Second Slot: gives every human a second health interface slot and lets each one hold its own
+-- item.
 --
--- The game groups inventory slots by type. CharacterInventory.TryPutItem(item, index, ...) refuses an empty
+-- The slot: CharacterInventory's constructor sizes itself from the inventory element's Slots list (ParseSlotTypes,
+-- called for base(...) and again for the slot types), so a Before patch on the constructor adds a HealthInterface
+-- entry to a human's list in memory, whatever Human.xml is active. It is added at the end, so the other slots keep
+-- their indexes. Clients and the server must all run this: their inventories have to be the same size.
+--
+-- The item: the game groups inventory slots by type. CharacterInventory.TryPutItem(item, index, ...) refuses an empty
 -- HealthInterface slot while the other one holds a different item (CharacterInventory.cs:1925-1940), then hands
 -- over to the slot-type overload, which fills EVERY empty slot of the type (CharacterInventory.cs:1818-1828). With
 -- two HealthInterface slots, one item would sit in both. This Before patch puts the item in the slot it was
@@ -141,11 +147,70 @@ local function guarded(instance, ptable)
     end
 end
 
+-- The second slot ----------------------------------------------------------------------------------
+
+local SLOT_PATCH_ID = "HISS.addSecondHealthSlot"
+local CONSTRUCTOR_TYPES = { "Barotrauma.ContentXElement", "Barotrauma.Character", "System.Boolean" }
+
+local function count_health_slots(slots)
+    local count = 0
+    for name in string.gmatch(slots, "[^,]+") do
+        if string.match(name, "^%s*(.-)%s*$") == HEALTH_INTERFACE_NAME then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+local function add_second_slot(ptable)
+    local character = ptable["character"]
+    local element = ptable["element"]
+    if character == nil or element == nil or not character.IsHuman then
+        return
+    end
+    local slots = element.GetAttributeString("slots", nil)
+    if slots == nil then
+        return
+    end
+    slots = tostring(slots)
+    local count = count_health_slots(slots)
+    -- Exactly one gets a second. None is left alone, and so is two or more (an active Human.xml with its own).
+    -- The game loads the character XML afresh for each character, so the edit lasts only as long as this one.
+    if count ~= 1 then
+        log_once("a human inventory lists " .. count .. " health interface slots, left as is")
+        return
+    end
+    local wanted = slots .. ", " .. HEALTH_INTERFACE_NAME
+    -- GetAttributeString ignores case and SetAttributeValue does not, so write the spelling the XML uses.
+    for _, name in ipairs({ "Slots", "slots" }) do
+        element.SetAttributeValue(name, wanted)
+        if element.GetAttributeString("slots", nil) == wanted then
+            log_once("added a second health interface slot to the human inventory")
+            return
+        end
+    end
+    log_once("could not edit the human's Slots list, no second slot")
+end
+
+local ok_slot, slot_err = pcall(function()
+    Hook.Patch(SLOT_PATCH_ID, CLASS, ".ctor", CONSTRUCTOR_TYPES, function(_, ptable)
+        local ok, err = pcall(add_second_slot, ptable)
+        if not ok then
+            log_once("error, no second slot: " .. tostring(err))
+        end
+    end, Hook.HookMethodType.Before)
+end)
+if not ok_slot then
+    log_once("the inventory could not be patched, no second slot: " .. tostring(slot_err))
+end
+
+-- One item per slot ---------------------------------------------------------------------------------
+
 local ok_access, access_err = pcall(function()
     LuaUserData.MakeMethodAccessible(LuaUserData.RegisterType(CLASS), "PutItem")
 end)
 if not ok_access then
-    log_once("CharacterInventory.PutItem is not accessible, the second slot is off: " .. tostring(access_err))
+    log_once("CharacterInventory.PutItem is not accessible, one item will fill both slots: " .. tostring(access_err))
     return
 end
 

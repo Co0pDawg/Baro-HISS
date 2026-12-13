@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 (not published)
+
+The second slot is added in code instead of by replacing `Human.xml`, so the mod no longer conflicts with mods that
+change the human. In multiplayer every player now needs Lua For Barotrauma with client-side Lua.
+
 ## 1.0.0
 
 First release, for Barotrauma 1.15.38.1: a second health interface slot for every human, so two implants can
