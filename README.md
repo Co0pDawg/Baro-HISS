@@ -11,14 +11,15 @@ implants share that slot.
 
 ## What it changes
 
-`HealthInterfaceSecondSlot/Characters/Human/Human.xml` is an `<Override>` of the vanilla human
-(`Content/Characters/Human/Human.xml`) with two changes:
+Nothing in the game's files or XML. `hiss.lua` adds the slot in memory: a `Before` patch on the
+`CharacterInventory` constructor (identifier `HISS.addSecondHealthSlot`) appends `HealthInterface` to a human's
+`Slots` list when it has exactly one, and an `After` patch (`HISS.restoreSlotList`) puts the list back. It works with whatever `Human.xml` is active, so mods that override the human
+need no compatibility patch. A human that already has two or none is left alone, and the console says so.
 
-1. One more `HealthInterface` entry at the end of the inventory `Slots` list.
-2. The ragdoll and animation folders named in full (`Content/Characters/Human/Ragdolls/` and `.../Animations/`),
-   since `default` would point into this mod's folder.
-
-Any other mod that overrides the human conflicts with it; the one higher in the Mods list wins.
+In multiplayer the server and every client must run it, or their inventories differ in size. `Items/none.xml` holds
+no items; it is there so the server makes clients enable the mod. The server cannot make them enable client-side
+Lua: a player without Lua For Barotrauma on their own game reads more inventory slots than they have, which is likely
+to break their inventories or disconnect them.
 
 `HealthInterfaceSecondSlot/Lua/Autorun/hiss.lua` makes the second slot take items on its own. The game groups slots
 by type: `CharacterInventory.TryPutItem(item, index, ...)` refuses an empty HealthInterface slot while the other one
@@ -60,20 +61,18 @@ console has no `[HISS]` or `[LUA ERROR]` lines.
 
 ## After a game update
 
-Check whether the game changed `Content/Characters/Human/Human.xml`
-(`git diff --no-index "<Barotrauma>/Content/Characters/Human/Human.xml" HealthInterfaceSecondSlot/Characters/Human/Human.xml`
-should show only the two changes above plus the `<Override>` wrapper and header comment). If it did, copy the new
-vanilla file and make the two changes again. Also check that `CharacterInventory.TryPutItem(Item, int, ...)` still has
-the parameters `hiss.lua` patches; if not, the patch fails to apply and the second slot misbehaves again.
+Check that the `CharacterInventory` constructor still takes `(ContentXElement, Character, bool)` and still sizes
+itself from the `slots` attribute, and that `TryPutItem(Item, int, ...)` still has the parameters `hiss.lua` patches.
+If a patch fails to apply, the console shows a `[HISS]` line.
 
 ## Workshop
 
 Page `docs/workshop/description.bbcode`, preview `docs/workshop/preview.png` (redraw with
-`python docs/workshop/make_preview.py docs/workshop/preview.png`, needs Pillow). Tags: Item, QOL.
+`python docs/workshop/make_preview.py docs/workshop/preview.png`, needs Pillow). Tags: Equipment, QOL.
 
 Publish from LocalMods: the game writes the `steamworkshopid` into the LocalMods filelist. Copy it into
 `HealthInterfaceSecondSlot/filelist.xml` here, so a later copy to LocalMods updates the same Workshop item.
 
 ## License
 
-MIT for the code and docs. `Human.xml` is derived from the game's own file.
+MIT for the code and docs.

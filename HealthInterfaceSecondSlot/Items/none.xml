@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Holds no items. It gives the package content the server syncs, so every client has to enable this mod: their
+     human inventories must be the same size as the server's. -->
+<Items />
