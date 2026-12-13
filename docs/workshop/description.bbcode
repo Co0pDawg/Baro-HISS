@@ -6,18 +6,18 @@ Made for [url=https://steamcommunity.com/sharedfiles/filedetails/?id=3853019943]
 
 [h2]What it changes[/h2]
 [list]
-[*]The human's inventory gets one more HealthInterface slot, after the prosthetic slots.
-[*]A small Lua script lets each of the two slots hold its own item. Without it the game puts one implant in both slots, or refuses the second slot while the first is in use.
-[*]Nothing else: the rest is the vanilla human from Barotrauma 1.15.38.1, unchanged.
+[*]Humans get one more HealthInterface slot, at the end of their inventory.
+[*]A small Lua script adds that slot while the game runs and lets each of the two slots hold its own item. Without that second part the game would put one implant in both slots, or refuse the second slot while the first is in use.
+[*]No vanilla file is replaced.
 [/list]
 
 [h2]Compatibility[/h2]
 [list]
 [*]Barotrauma 1.15.38.1.
 [*][b]Needs [url=https://steamcommunity.com/sharedfiles/filedetails/?id=2559634234]Lua For Barotrauma[/url][/b] (Workshop id 2559634234), installed and enabled.
-[*]It overrides the vanilla human ([i]Content/Characters/Human/Human.xml[/i]). Another mod that also overrides the human (new skin colours, other inventory slots, and so on) conflicts with it: the one higher in the Mods list wins.
+[*]It no longer overrides the vanilla human ([i]Content/Characters/Human/Human.xml[/i]). The slot is added to whichever human is active, so a mod that changes the human does not conflict with it over that file. A human that already has two health interface slots, or none, is left as it is.
 [*]Before removing it from a campaign, take the item out of the second slot.
-[*]Multiplayer: the server and every player need it, and Lua For Barotrauma.
+[*][b]Multiplayer: every player needs Lua For Barotrauma with client-side Lua on their own game[/b], and the server needs Lua For Barotrauma too. A player without client-side Lua is likely to get broken inventories or be disconnected, and the server cannot turn it on for them.
 [/list]
 
 Bugs and ideas: leave a comment with your game version and mod list.

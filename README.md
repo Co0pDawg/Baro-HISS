@@ -68,7 +68,7 @@ If a patch fails to apply, the console shows a `[HISS]` line.
 ## Workshop
 
 Page `docs/workshop/description.bbcode`, preview `docs/workshop/preview.png` (redraw with
-`python docs/workshop/make_preview.py docs/workshop/preview.png`, needs Pillow). Tags: Item, QOL.
+`python docs/workshop/make_preview.py docs/workshop/preview.png`, needs Pillow). Tags: Equipment, QOL.
 
 Publish from LocalMods: the game writes the `steamworkshopid` into the LocalMods filelist. Copy it into
 `HealthInterfaceSecondSlot/filelist.xml` here, so a later copy to LocalMods updates the same Workshop item.

@@ -1,9 +1,9 @@
 # Changelog
 
-## 1.1.0 (not published)
+## 1.1.0
 
-The second slot is added in code instead of by replacing `Human.xml`, so the mod no longer conflicts with mods that
-change the human. In multiplayer every player now needs Lua For Barotrauma with client-side Lua.
+The second slot is added in code instead of by replacing `Human.xml`, so the mod no longer conflicts over that
+file with mods that change the human. In multiplayer every player now needs Lua For Barotrauma with client-side Lua.
 
 ## 1.0.0
 
