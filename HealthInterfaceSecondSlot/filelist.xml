@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<contentpackage name="Health Interface Second Slot" corepackage="false" modversion="1.0.0" gameversion="1.15.38.1">
+  <Character file="%ModDir%/Characters/Human/Human.xml" />
+</contentpackage>

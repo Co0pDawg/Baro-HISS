@@ -1,0 +1,152 @@
+-- Health Interface Second Slot: lets each health interface slot hold its own item.
+--
+-- The game groups inventory slots by type. CharacterInventory.TryPutItem(item, index, ...) refuses an empty
+-- HealthInterface slot while the other one holds a different item (CharacterInventory.cs:1925-1940), then hands
+-- over to the slot-type overload, which fills EVERY empty slot of the type (CharacterInventory.cs:1818-1828). With
+-- two HealthInterface slots, one item would sit in both. This Before patch puts the item in the slot it was
+-- dropped on and nowhere else. Every other case keeps the game's own path.
+--
+-- Runs on clients and the server alike: drag and drop (Inventory.cs:1515), received network state
+-- (Inventory.ApplyReceivedState, Inventory.cs:2335), the swap fallback (Inventory.cs:3080) and save loading
+-- (Character.cs:9111) all reach the index overload. Re-running this file (cl_reloadlua, reloadlua) replaces the
+-- patch by its identifier.
+
+local PATCH_ID = "HISS.putInOneHealthSlot"
+local CLASS = "Barotrauma.CharacterInventory"
+-- CharacterInventory.TryPutItem(Item item, int index, bool allowSwapping, bool allowCombine, Character user,
+-- bool createNetworkEvent, bool ignoreCondition, bool triggerOnInsertedEffects, bool ignoreStuckInHand,
+-- bool allowReplacingIntactLimb), CharacterInventory.cs:1887.
+local TRY_PUT_ITEM_TYPES = {
+    "Barotrauma.Item", "System.Int32", "System.Boolean", "System.Boolean", "Barotrauma.Character",
+    "System.Boolean", "System.Boolean", "System.Boolean", "System.Boolean", "System.Boolean",
+}
+-- InvSlotType.HealthInterface (InvSlotType.cs:18). Enum values can reach Lua as numbers or as userdata (whose text
+-- is usually the flag name), so each form is checked, and only the exact value counts (not a mask that contains it).
+local HEALTH_INTERFACE_VALUE = 512
+local HEALTH_INTERFACE_NAME = "HealthInterface"
+
+local logged = {}
+
+local function log_once(message)
+    message = tostring(message)
+    if logged[message] then
+        return
+    end
+    logged[message] = true
+    print("[HISS] " .. message)
+end
+
+local function is_health_interface(slot_type)
+    if slot_type == nil then
+        return false
+    end
+    if type(slot_type) == "number" then
+        return slot_type == HEALTH_INTERFACE_VALUE
+    end
+    if tostring(slot_type) == HEALTH_INTERFACE_NAME then
+        return true
+    end
+    -- Userdata whose text is not the bare name: compare with the game's own value, when LuaCs provides it.
+    local ok, health_interface = pcall(function()
+        return InvSlotType.HealthInterface
+    end)
+    return ok and health_interface ~= nil and slot_type == health_interface
+end
+
+-- SlotTypes is an InvSlotType[]: as a registered array it is userdata indexed from 0; copied to a Lua table it is
+-- indexed from 1.
+local function slot_type_at(inventory, index)
+    local slot_types = inventory.SlotTypes
+    if slot_types == nil then
+        return nil
+    end
+    if type(slot_types) == "table" then
+        return slot_types[index + 1]
+    end
+    return slot_types[index]
+end
+
+-- Item.AllowedSlots is a HashSet: it reaches Lua as a table or as an iterator.
+local function has_health_interface_entry(allowed_slots)
+    if allowed_slots == nil then
+        return false
+    end
+    if type(allowed_slots) == "table" then
+        for _, slot in pairs(allowed_slots) do
+            if is_health_interface(slot) then
+                return true
+            end
+        end
+        return false
+    end
+    for slot in allowed_slots do
+        if is_health_interface(slot) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Puts the item in the target slot when that slot is an empty HealthInterface slot the item fits. Mirrors the
+-- game's own placement (CharacterInventory.cs:1818-1828): PutItem, then Equip.
+local function put_in_one_health_slot(inventory, ptable)
+    local item = ptable["item"]
+    local index = ptable["index"]
+    if item == nil or type(index) ~= "number" then
+        return
+    end
+    if index < 0 or index >= inventory.Capacity then
+        return
+    end
+    if not is_health_interface(slot_type_at(inventory, index)) then
+        return
+    end
+    -- An occupied slot keeps the game's swap path.
+    if inventory.GetItemAt(index) ~= nil then
+        return
+    end
+    if item.Removed or inventory.Owner == nil then
+        return
+    end
+    if item.IsStuckInHandSlot and not ptable["ignoreStuckInHand"] then
+        return
+    end
+    if not has_health_interface_entry(item.AllowedSlots) then
+        return
+    end
+    if not inventory.CanBePutInSlot(item, index, ptable["ignoreCondition"], ptable["allowReplacingIntactLimb"]) then
+        return
+    end
+    local user = ptable["user"]
+    -- removeItem true takes the item out of the slot (or inventory) it was in first, so it ends in this slot only.
+    inventory.PutItem(item, index, user, true, ptable["createNetworkEvent"], true)
+    -- The item is placed: skip the original method, whose fill-every-slot step would put it in the other
+    -- HealthInterface slot as well, and report success as it would.
+    ptable.ReturnValue = true
+    ptable.PreventExecution = true
+    local ok, err = pcall(function()
+        item.Equip(inventory.Owner, user == nil)
+    end)
+    if not ok then
+        log_once("could not equip the item: " .. tostring(err))
+    end
+end
+
+-- A Lua error never breaks the inventory: it is logged once and the game's own method runs.
+-- Returns nothing, so the original method's result is never replaced by accident.
+local function guarded(instance, ptable)
+    local ok, err = pcall(put_in_one_health_slot, instance, ptable)
+    if not ok then
+        log_once("error, the game's own placement runs instead: " .. tostring(err))
+    end
+end
+
+local ok_access, access_err = pcall(function()
+    LuaUserData.MakeMethodAccessible(LuaUserData.RegisterType(CLASS), "PutItem")
+end)
+if not ok_access then
+    log_once("CharacterInventory.PutItem is not accessible, the second slot is off: " .. tostring(access_err))
+    return
+end
+
+Hook.Patch(PATCH_ID, CLASS, "TryPutItem", TRY_PUT_ITEM_TYPES, guarded, Hook.HookMethodType.Before)
