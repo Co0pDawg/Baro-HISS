@@ -23,7 +23,8 @@ Requirements:
 ## Testing status
 
 - The Lua logic has offline tests run under MoonSharp, the Lua engine LuaCs uses (they also run on Lua 5.4).
-- This repo records no in-game test results. After a change, run `cl_reloadlua` in single player and check the console has no `[HISS]` or `[LUA ERROR]` lines.
+- Tested in game (1.1.0) with BetterHealthUI (Rework) 2.3.1.0. Not tried in game: Anime Waifu and Neurotrauma.
+- After a change, run `cl_reloadlua` in single player and check the console has no `[HISS]` or `[LUA ERROR]` lines.
 - Multiplayer has not been tested.
 
 ## Known issues
