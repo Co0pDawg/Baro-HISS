@@ -30,6 +30,10 @@ original. Everything else, including dropping onto an occupied slot, keeps the g
 logged once (`[HISS]` in the console) and the game's method runs. LuaCs loads the script from `Lua/Autorun`, so
 `filelist.xml` does not list it. It runs on clients and the server alike.
 
+While a level loads, the item is placed at once but equipped from a `think` hook (`HISS.equipAfterLoad`) on the first
+frame of the round. The game loads inventories on a worker thread, and equipping there froze the game: the texture
+load waits for the main thread, which waits for the Lua lock the patch holds.
+
 Known gaps:
 
 - The game's other `TryPutItem` overload (by slot type, `CharacterInventory.cs:1716`) still fills both empty

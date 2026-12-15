@@ -94,8 +94,47 @@ local function has_health_interface_entry(allowed_slots)
     return false
 end
 
+-- Equipping during a load --------------------------------------------------------------------------
+--
+-- Between rounds the game loads the crew's inventories on a worker thread. Equipping a wearable there can load its
+-- texture, which waits for the main thread; the main thread runs Lua every frame and waits for the Lua lock this
+-- patch holds. Neither can go on and the game freezes. So an item placed before the round runs is equipped on the
+-- first frame after that, from "think", which runs on the main thread.
+
+local THINK_ID = "HISS.equipAfterLoad"
+local pending = {}
+
+local function equip(item, owner, disable_effects)
+    local ok, err = pcall(function()
+        item.Equip(owner, disable_effects)
+    end)
+    if not ok then
+        log_once("could not equip the item: " .. tostring(err))
+    end
+end
+
+local function equip_pending()
+    if #pending == 0 or not Game.RoundStarted then
+        return
+    end
+    local entries = pending
+    pending = {}
+    for _, entry in ipairs(entries) do
+        -- An item moved or removed since then was handled by whatever moved it.
+        local ok, still_there = pcall(function()
+            return not entry.item.Removed and not entry.owner.Removed
+                and entry.inventory.GetItemAt(entry.index) == entry.item
+        end)
+        if ok and still_there then
+            equip(entry.item, entry.owner, entry.disable_effects)
+        elseif not ok then
+            log_once("could not check a loaded item: " .. tostring(still_there))
+        end
+    end
+end
+
 -- Puts the item in the target slot when that slot is an empty HealthInterface slot the item fits. Mirrors the
--- game's own placement (CharacterInventory.cs:1818-1828): PutItem, then Equip.
+-- game's own placement (CharacterInventory.cs:1818-1828): PutItem, then Equip (after the load, if one is running).
 local function put_in_one_health_slot(inventory, ptable)
     local item = ptable["item"]
     local index = ptable["index"]
@@ -131,11 +170,12 @@ local function put_in_one_health_slot(inventory, ptable)
     -- HealthInterface slot as well, and report success as it would.
     ptable.ReturnValue = true
     ptable.PreventExecution = true
-    local ok, err = pcall(function()
-        item.Equip(inventory.Owner, user == nil)
-    end)
-    if not ok then
-        log_once("could not equip the item: " .. tostring(err))
+    if Game.RoundStarted then
+        equip(item, inventory.Owner, user == nil)
+    else
+        pending[#pending + 1] = {
+            item = item, inventory = inventory, index = index, owner = inventory.Owner, disable_effects = user == nil,
+        }
     end
 end
 
@@ -237,4 +277,5 @@ if not ok_access then
     return
 end
 
+Hook.Add("think", THINK_ID, equip_pending)
 Hook.Patch(PATCH_ID, CLASS, "TryPutItem", TRY_PUT_ITEM_TYPES, guarded, Hook.HookMethodType.Before)

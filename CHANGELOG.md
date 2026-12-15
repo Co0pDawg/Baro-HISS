@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+Fixes a freeze while a level loads when a crew member wears an item in a health interface slot. The item is now
+equipped on the first frame of the round instead of during loading.
+
 ## 1.1.0
 
 The second slot is added in code instead of by replacing `Human.xml`, so the mod no longer conflicts over that
