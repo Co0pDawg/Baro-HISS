@@ -98,7 +98,13 @@ local INV_SLOT_TYPE = setmetatable({}, {
 })
 InvSlotType = INV_SLOT_TYPE
 
+Game = { RoundStarted = true }
+local hooks = {}         -- Hook.Add callbacks, by event and name
+
 Hook = {
+    Add = function(event, name, callback)
+        hooks[event .. "/" .. name] = callback
+    end,
     HookMethodType = { Before = BEFORE, After = AFTER },
     Patch = function(identifier, class_name, method_name, parameter_types, callback, hook_type)
         local entry = {
@@ -162,6 +168,8 @@ local function reset_stubs()
     patches = {}
     patch_calls = {}
     accessible = {}
+    hooks = {}
+    Game.RoundStarted = true
     access_fails = false
 end
 
@@ -652,6 +660,81 @@ do
     local broken = { GetAttributeString = function() error("boom") end }
     local ok = pcall(slot_patch.callback, nil, { element = broken, character = { IsHuman = true } })
     check("slot: a Lua error stays inside the patch", ok)
+end
+
+-- Loading: equipping on the game's worker thread deadlocks with the main thread, so it waits for the round.
+do
+    enum_mode, allowed_mode, slot_types_mode = "number", "table", "table"
+    reset_stubs()
+    load_hiss()
+    local callback = patches["HISS.putInOneHealthSlot"].callback
+    local think = hooks["think/HISS.equipAfterLoad"]
+    check("load: a think hook is registered", think ~= nil)
+    Game.RoundStarted = false
+    local owner = new_character("owner")
+    local inventory = new_inventory(owner)
+    local first, second = eyes(), genesplicer()
+    local ptable = new_ptable(first, FIRST_HI, nil)
+    callback(inventory, ptable)
+    callback(inventory, new_ptable(second, SECOND_HI, nil))
+    eq("load: placed at once", slots_holding(inventory, first), "18")
+    eq("load: the second too", slots_holding(inventory, second), "23")
+    eq("load: the original is skipped", ptable.PreventExecution, true)
+    think()
+    eq("load: not equipped while loading", #first.equips + #second.equips, 0)
+    Game.RoundStarted = true
+    think()
+    eq("load: first equipped once the round runs", #first.equips, 1)
+    eq("load: second equipped once the round runs", #second.equips, 1)
+    eq("load: equipped on the owner", first.equips[1] and first.equips[1].character, owner)
+    eq("load: equip effects stay off", first.equips[1] and first.equips[1].disable_equip_effects, true)
+    think()
+    eq("load: equipped only once", #first.equips, 1)
+
+    local function load_then(change)
+        Game.RoundStarted = false
+        local item, holder = eyes(), new_character("holder")
+        local inv = new_inventory(holder)
+        callback(inv, new_ptable(item, SECOND_HI, nil))
+        change(item, inv, holder)
+        Game.RoundStarted = true
+        think()
+        return #item.equips
+    end
+    eq("load: unchanged item is equipped", load_then(function() end), 1)
+    eq("load: removed item is not equipped", load_then(function(item) item.Removed = true end), 0)
+    eq("load: removed owner is skipped", load_then(function(_, _, holder) holder.Removed = true end), 0)
+    eq("load: moved item is not equipped", load_then(function(_, inv) inv.slots[SECOND_HI] = nil end), 0)
+    eq("load: replaced item is not equipped",
+        load_then(function(_, inv) inv.slots[SECOND_HI] = genesplicer() end), 0)
+    eq("load: nothing logged", #log_lines, 0)
+
+    -- One item that cannot be checked and one that cannot be equipped do not stop the next one.
+    Game.RoundStarted = false
+    local unchecked, unequippable, good = eyes(), eyes(), eyes()
+    local bad_inventory = new_inventory(new_character("a"))
+    callback(bad_inventory, new_ptable(unchecked, SECOND_HI, nil))
+    bad_inventory.GetItemAt = function() error("boom") end
+    unequippable.Equip = function() error("equip failed") end
+    callback(new_inventory(new_character("b")), new_ptable(unequippable, SECOND_HI, nil))
+    callback(new_inventory(new_character("c")), new_ptable(good, SECOND_HI, new_character("u")))
+    Game.RoundStarted = true
+    check("load: errors stay inside the hook", pcall(think))
+    eq("load: unchecked item is not equipped", #unchecked.equips, 0)
+    eq("load: the next item is still equipped", #good.equips, 1)
+    eq("load: equip effects on with a user", good.equips[1] and good.equips[1].disable_equip_effects, false)
+    eq("load: both errors logged", #log_lines, 2)
+    check("load: the failed check is named", (log_lines[1] or ""):find("could not check", 1, true) ~= nil, log_lines[1])
+    check("load: the failed equip is named", (log_lines[2] or ""):find("could not equip", 1, true) ~= nil, log_lines[2])
+
+    -- An unreadable round state leaves the whole job to the game: nothing placed, the original runs.
+    local real_game = Game
+    Game = setmetatable({}, { __index = function() error("no game") end })
+    local inv, untouched = new_inventory(new_character("d")), new_ptable(eyes(), SECOND_HI, nil)
+    callback(inv, untouched)
+    Game = real_game
+    eq("load: unreadable round state places nothing", #inv.puts, 0)
+    eq("load: unreadable round state runs the original", untouched.PreventExecution, nil)
 end
 
 print = real_print
