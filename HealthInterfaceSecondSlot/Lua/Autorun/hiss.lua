@@ -164,13 +164,15 @@ local function put_in_one_health_slot(inventory, ptable)
         return
     end
     local user = ptable["user"]
+    -- Read before anything changes, so an error here still leaves the whole job to the game.
+    local round_started = Game.RoundStarted
     -- removeItem true takes the item out of the slot (or inventory) it was in first, so it ends in this slot only.
     inventory.PutItem(item, index, user, true, ptable["createNetworkEvent"], true)
     -- The item is placed: skip the original method, whose fill-every-slot step would put it in the other
     -- HealthInterface slot as well, and report success as it would.
     ptable.ReturnValue = true
     ptable.PreventExecution = true
-    if Game.RoundStarted then
+    if round_started then
         equip(item, inventory.Owner, user == nil)
     else
         pending[#pending + 1] = {

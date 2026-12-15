@@ -705,7 +705,36 @@ do
     eq("load: removed item is not equipped", load_then(function(item) item.Removed = true end), 0)
     eq("load: removed owner is skipped", load_then(function(_, _, holder) holder.Removed = true end), 0)
     eq("load: moved item is not equipped", load_then(function(_, inv) inv.slots[SECOND_HI] = nil end), 0)
+    eq("load: replaced item is not equipped",
+        load_then(function(_, inv) inv.slots[SECOND_HI] = genesplicer() end), 0)
     eq("load: nothing logged", #log_lines, 0)
+
+    -- One item that cannot be checked and one that cannot be equipped do not stop the next one.
+    Game.RoundStarted = false
+    local unchecked, unequippable, good = eyes(), eyes(), eyes()
+    local bad_inventory = new_inventory(new_character("a"))
+    callback(bad_inventory, new_ptable(unchecked, SECOND_HI, nil))
+    bad_inventory.GetItemAt = function() error("boom") end
+    unequippable.Equip = function() error("equip failed") end
+    callback(new_inventory(new_character("b")), new_ptable(unequippable, SECOND_HI, nil))
+    callback(new_inventory(new_character("c")), new_ptable(good, SECOND_HI, new_character("u")))
+    Game.RoundStarted = true
+    check("load: errors stay inside the hook", pcall(think))
+    eq("load: unchecked item is not equipped", #unchecked.equips, 0)
+    eq("load: the next item is still equipped", #good.equips, 1)
+    eq("load: equip effects on with a user", good.equips[1] and good.equips[1].disable_equip_effects, false)
+    eq("load: both errors logged", #log_lines, 2)
+    check("load: the failed check is named", (log_lines[1] or ""):find("could not check", 1, true) ~= nil, log_lines[1])
+    check("load: the failed equip is named", (log_lines[2] or ""):find("could not equip", 1, true) ~= nil, log_lines[2])
+
+    -- An unreadable round state leaves the whole job to the game: nothing placed, the original runs.
+    local real_game = Game
+    Game = setmetatable({}, { __index = function() error("no game") end })
+    local inv, untouched = new_inventory(new_character("d")), new_ptable(eyes(), SECOND_HI, nil)
+    callback(inv, untouched)
+    Game = real_game
+    eq("load: unreadable round state places nothing", #inv.puts, 0)
+    eq("load: unreadable round state runs the original", untouched.PreventExecution, nil)
 end
 
 print = real_print
