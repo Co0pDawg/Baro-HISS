@@ -8,6 +8,8 @@ Nothing in the game's files or XML. `hiss.lua` adds the slot in memory: a `Befor
 `CharacterInventory` constructor (identifier `HISS.addSecondHealthSlot`) appends `HealthInterface` to a human's
 `Slots` list when it has exactly one, and an `After` patch (`HISS.restoreSlotList`) puts the list back. It works with whatever `Human.xml` is active, so mods that override the human
 need no compatibility patch. A human that already has two or none is left alone, and the console says so.
+Anime Waifu 1.0.208 replaces `Human.xml` and lists one `HealthInterface` slot, so by a read of its file it gets the
+second; this has not been tried in game.
 
 In multiplayer the server and every client must run it, or their inventories differ in size. `Items/none.xml` holds
 no items; it is there so the server makes clients enable the mod. The server cannot make them enable client-side
