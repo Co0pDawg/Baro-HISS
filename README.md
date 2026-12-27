@@ -40,3 +40,5 @@ How the patches work, the test, lint and publishing steps and what to check afte
 ## License
 
 MIT for the code and docs.
+
+<sub>🤖 Generated with [Claude Code](https://claude.com/claude-code), built with [Orc-istration](https://github.com/Co0pDawg/Orc-istration) 🧌 in [Orca ADE](https://github.com/stablyai/orca) 🐋</sub>
